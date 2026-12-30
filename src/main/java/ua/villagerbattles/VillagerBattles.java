@@ -63,6 +63,14 @@ import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.Registry;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.item.MapItem;
+import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.saveddata.maps.MapDecorationTypes;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.world.item.Item;
@@ -100,23 +108,22 @@ public class VillagerBattles implements ModInitializer {
     private static final int PET_HIDDEN_MIN = 60, PET_HIDDEN_MAX = 180;    // секунди без покемона
     private static final long REST_TICKS = 24000;        // відпочинок після поразки: 1 доба Minecraft (20 хв)
     private static final int MAX_PET_HEIGHT = 15;        // найбільший зріст супутника, у дециметрах (15 = 1,5 м)
-    private static final int BASE_MAX_LEVEL = 30;       // стеля рівнів без професії
+    private static final int BASE_MAX_LEVEL = 20;       // стеля рівнів без професії
     private static final int[] PROFESSION_BONUS = {5, 10, 15, 20, 25};   // +5 за кожен рівень професії 1-4 (майстер нижче)
-    private static final int MASTER_MIN_LEVEL = 45, MASTER_MAX_LEVEL = 50;   // команда майстра
+    private static final int MASTER_MIN_LEVEL = 40, MASTER_MAX_LEVEL = 45;   // команда майстра
     private static final int SPECIAL_EVOLUTION_LEVEL = 35;   // з цього рівня еволюції за каменем, обміном чи дружбою
     private static final int TRADER_MIN_LEVEL = 30, TRADER_MAX_LEVEL = 50;   // команда крамаря
-    // нагороди за рівнями 1-10, 11-20, 21-30, 31-40, 41-50, 51-60: {найменше, найбільше}
-    private static final int[][] BREAD_REWARD   = {{1, 2}, {2, 3}, {3, 4}, {4, 5}, {8, 10}, {10, 14}};
-    private static final int[][] EMERALD_REWARD = {{0, 1}, {1, 2}, {1, 3}, {2, 4}, {6, 9}, {9, 14}};
-    private static final int[][] BALL_REWARD    = {{0, 0}, {1, 2}, {1, 3}, {2, 4}, {3, 4}, {4, 6}};   // покеболи з 11 рівня
-    private static final double HIGH_BALL_CHANCE = 0.70;   // шанс покеболів з 41 рівня
-    // тільки для рівнів 41-50 та 51-60
-    private static final int[][] IRON_REWARD    = {{4, 7}, {6, 10}};
-    private static final double[] DIAMOND_CHANCE = {0.30, 0.50};   // шанс на алмази
-    private static final int[][] DIAMOND_REWARD = {{1, 1}, {1, 2}};
+    // нагороди: рівні 1-10, 11-20, 21-30, 31-40, майстер: {найменше, найбільше}
+    private static final int[][] BREAD_REWARD   = {{1, 2}, {2, 3}, {3, 4}, {4, 5}, {8, 10}};
+    private static final int[][] EMERALD_REWARD = {{0, 1}, {1, 2}, {1, 3}, {2, 4}, {6, 9}};
+    private static final int[][] BALL_REWARD    = {{0, 0}, {1, 2}, {1, 3}, {2, 4}, {3, 4}};   // покеболи з 11 рівня
+    private static final double HIGH_BALL_CHANCE = 0.70;   // шанс покеболів у майстра
+    // тільки для майстра
+    private static final int[][] IRON_REWARD    = {{4, 7}};
+    private static final double[] DIAMOND_CHANCE = {0.30};   // шанс на алмази
+    private static final int[][] DIAMOND_REWARD = {{1, 1}};
     private static final String[][] RARE_BALLS  = {
-            {"great_ball", "quick_ball", "dusk_ball", "net_ball"},
-            {"ultra_ball", "quick_ball", "dusk_ball", "timer_ball", "luxury_ball"}};
+            {"great_ball", "quick_ball", "dusk_ball", "net_ball"}};
     private static final double BALL_CHANCE = 0.40;   // шанс, що випадуть покеболи
     private static final RCTApi RCT = RCTApi.initInstance("villagerbattles");
     private static final Gson GSON = RCT.gsonBuilder().create();
@@ -135,7 +142,7 @@ public class VillagerBattles implements ModInitializer {
 
     /** Селище одного біому: значок, колір ніка й команда лідера (покемон, потім атаки). */
     private record Village(String badge, ChatFormatting color, String[][] team) {}
-    private static final int[] LEADER_LEVELS = {44, 46, 48, 50};
+    private static final int[] LEADER_LEVELS = {39, 41, 43, 45};
     private static final Map<VillagerType, Village> VILLAGES = Map.of(
             VillagerType.PLAINS, new Village("badge_plains", ChatFormatting.GREEN, new String[][]{
                     {"roserade", "gigadrain", "sludgebomb", "shadowball", "sleeppowder"},
@@ -163,6 +170,15 @@ public class VillagerBattles implements ModInitializer {
                     {"absol", "nightslash", "psychocut", "suckerpunch", "swordsdance"},
                     {"gengar", "shadowball", "sludgebomb", "thunderbolt", "willowisp"}}));
 
+    // куди веде карта лідера: сніг -> тайга -> рівнини -> саванна -> пустеля -> сніг
+    private record NextVillage(ResourceKey<Structure> structure, String name) {}
+    private static final Map<VillagerType, NextVillage> NEXT_VILLAGE = Map.of(
+            VillagerType.SNOW, new NextVillage(BuiltinStructures.VILLAGE_TAIGA, "селище в тайзі"),
+            VillagerType.TAIGA, new NextVillage(BuiltinStructures.VILLAGE_PLAINS, "селище на рівнинах"),
+            VillagerType.PLAINS, new NextVillage(BuiltinStructures.VILLAGE_SAVANNA, "селище в савані"),
+            VillagerType.SAVANNA, new NextVillage(BuiltinStructures.VILLAGE_DESERT, "селище в пустелі"),
+            VillagerType.DESERT, new NextVillage(BuiltinStructures.VILLAGE_SNOWY, "засніжене селище"));
+
     // команда крамаря-чемпіона; камерупт виходить останнім
     private static final String[][] CHAMPION_TEAM = {
             {"togekiss", "airslash", "dazzlinggleam", "aurasphere", "roost"},
@@ -171,7 +187,7 @@ public class VillagerBattles implements ModInitializer {
             {"metagross", "meteormash", "zenheadbutt", "earthquake", "bulletpunch"},
             {"dragonite", "outrage", "extremespeed", "firepunch", "dragondance"},
             {"camerupt", "eruption", "earthpower", "flashcannon", "rockslide"}};
-    private static final int[] CHAMPION_LEVELS = {55, 56, 57, 58, 59, 60};
+    private static final int[] CHAMPION_LEVELS = {50, 51, 52, 53, 54, 55};
 
     private final Map<String, Item> badges = new HashMap<>();
     private final List<BlockPos> leaderSpots = new ArrayList<>();
@@ -963,18 +979,31 @@ public class VillagerBattles implements ModInitializer {
         return (int) badges.values().stream().filter(badge -> player.getInventory().countItem(badge) > 0).count();
     }
 
-    /** Найбільший приз із таблиці нагород і значок селища. */
+    /** Значок селища та карта до селища наступного біому. */
     private void leaderReward(ServerPlayer player, Villager leader) {
-        int top = BREAD_REWARD.length - 1;
-        give(player, new ItemStack(Items.BREAD, BREAD_REWARD[top][1]));
-        give(player, new ItemStack(Items.EMERALD, EMERALD_REWARD[top][1]));
-        give(player, new ItemStack(Items.IRON_INGOT, IRON_REWARD[1][1]));
-        give(player, new ItemStack(Items.DIAMOND, DIAMOND_REWARD[1][1]));
-        give(player, new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.parse("cobblemon:ultra_ball")),
-                BALL_REWARD[top][1]));
-        Village village = VILLAGES.getOrDefault(leader.getVillagerData().getType(), VILLAGES.get(VillagerType.PLAINS));
-        Item badge = badges.get(village.badge());
+        VillagerType type = leader.getVillagerData().getType();
+        if (!VILLAGES.containsKey(type)) type = VillagerType.PLAINS;
+        Item badge = badges.get(VILLAGES.get(type).badge());
         if (player.getInventory().countItem(badge) == 0) give(player, new ItemStack(badge));
+        give(player, villageMap(leader, player, NEXT_VILLAGE.get(type)));
+    }
+
+    /** Карта з позначкою на найближчому селищі потрібного біому. */
+    private static ItemStack villageMap(Villager leader, ServerPlayer player, NextVillage next) {
+        ServerLevel level = (ServerLevel) leader.level();
+        var structure = level.registryAccess().registryOrThrow(Registries.STRUCTURE).getHolderOrThrow(next.structure());
+        var found = level.getChunkSource().getGenerator().findNearestMapStructure(
+                level, HolderSet.direct(structure), leader.blockPosition(), 100, false);
+        if (found == null) {
+            player.sendSystemMessage(Component.literal("Не вдалося знайти: " + next.name() + "."));
+            return ItemStack.EMPTY;
+        }
+        BlockPos target = found.getFirst();
+        ItemStack map = MapItem.create(level, target.getX(), target.getZ(), (byte) 2, true, true);
+        MapItem.renderBiomePreviewMap(level, map);
+        MapItemSavedData.addTargetDecoration(map, target, "+", MapDecorationTypes.RED_X);
+        map.set(DataComponents.CUSTOM_NAME, Component.literal("Карта: " + next.name()));
+        return map;
     }
 
     private void championReward(ServerPlayer player) {
@@ -1019,7 +1048,9 @@ public class VillagerBattles implements ModInitializer {
         } else if (mob instanceof Villager leader && mob.getTags().contains(LEADER_TAG)) {
             leaderReward(player, leader);
         } else {
-            giveLevelReward(player, team(mob).level());
+            boolean master = mob instanceof Villager villager && hasProfession(villager)
+                    && villager.getVillagerData().getLevel() >= 5;
+            giveLevelReward(player, team(mob).level(), master);
             give(player, tradeReward(mob));   // бонус за професію
         }
     }
@@ -1031,12 +1062,12 @@ public class VillagerBattles implements ModInitializer {
         if (!player.getInventory().add(stack)) player.drop(stack, false); // інвентар повний
     }
 
-    /** Базова нагорода: хліб, смарагди та інколи покеболи; з 41 рівня ще залізо й шанс на алмаз. */
-    private void giveLevelReward(ServerPlayer player, int level) {
-        int tier = Math.max(0, Math.min((level - 1) / 10, BREAD_REWARD.length - 1));
+    /** Базова нагорода: хліб, смарагди та інколи покеболи; майстер дає більше, а ще залізо й шанс на алмаз. */
+    private void giveLevelReward(ServerPlayer player, int level, boolean master) {
+        int tier = master ? 4 : Math.max(0, Math.min((level - 1) / 10, 3));
         give(player, new ItemStack(Items.BREAD, roll(BREAD_REWARD[tier])));
         give(player, new ItemStack(Items.EMERALD, roll(EMERALD_REWARD[tier])));   // 0 смарагдів give пропустить
-        int high = tier - 4;   // 0: рів. 41-50, 1: 51-60, менше 0: нижчі рівні
+        int high = tier - 4;   // 0: майстер, менше 0: решта
         if (high >= 0) {
             give(player, new ItemStack(Items.IRON_INGOT, roll(IRON_REWARD[high])));
             if (random.nextDouble() < DIAMOND_CHANCE[high]) give(player, new ItemStack(Items.DIAMOND, roll(DIAMOND_REWARD[high])));
