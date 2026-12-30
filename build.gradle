@@ -1,0 +1,24 @@
+plugins { id 'fabric-loom' version '1.11-SNAPSHOT' }
+
+version = '2.0.0'
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
+    }
+    exclusiveContent {
+        forRepository { maven { url = 'https://cursemaven.com' } }
+        filter { includeGroup 'curse.maven' }
+    }
+}
+dependencies {
+    minecraft 'com.mojang:minecraft:1.21.1'
+    mappings loom.officialMojangMappings()
+    modImplementation 'net.fabricmc:fabric-loader:0.16.14'
+    modImplementation 'net.fabricmc.fabric-api:fabric-api:0.116.4+1.21.1'
+    // Cobblemon 1.8.4 (Fabric) і RCT API 0.16.1 (Fabric)
+    modCompileOnly 'maven.modrinth:cobblemon:PdOzYHKU'
+    modCompileOnly 'curse.maven:radical-cobblemon-trainers-api-1152792:8876927'
+    compileOnly 'org.jetbrains.kotlin:kotlin-stdlib:2.2.0'
+}
+tasks.withType(JavaCompile).configureEach { options.release = 21 }

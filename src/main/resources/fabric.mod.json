@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "villagerbattles",
+  "version": "2.0.0",
+  "name": "Villager Battles",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "ua.villagerbattles.VillagerBattles"
+    ]
+  },
+  "depends": {
+    "minecraft": "1.21.1",
+    "fabric-api": "*",
+    "cobblemon": ">=1.8.2",
+    "rctapi": ">=0.16.0",
+    "rctmod": "*"
+  }
+}
